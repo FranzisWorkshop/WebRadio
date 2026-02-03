@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="shortcut icon" type="image/x-icon" href="index.ico" />
+  <meta name="viewport" content="width=device-width,minimal-ui,initial-scale=1,maximum-scale=10">
+  <meta name="description" content="WebApp">
+  <meta name="theme-color" content="blue">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>WebRadio</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./radio_192.png">
+  <link rel="stylesheet" href="http://code.jquery.com/mobile/1.4.5/jquery.mobile-1.4.5.min.css" />
+  <script src="http://code.jquery.com/jquery-1.11.1.min.js"></script>
+  <script src="http://code.jquery.com/mobile/1.4.5/jquery.mobile-1.4.5.min.js"></script>
+  <script src="./webradio.js"></script>
+  <script src="./stations.js"></script>
+  <!-- SERVICE WORKER ------------------------------------------ -->
+  <script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function() {
+      navigator.serviceWorker.register('./serviceworker.js').then(function(registration) {
+        // Registration was successful
+        console.log('ServiceWorker registration successful with scope: ', registration.scope);
+      }, function(err) {
+        // registration failed :(
+        console.log('ServiceWorker registration failed: ', err);
+      });
+    });
+  }
+  </script>
+  <!-- -->
+  <script>
+  /* 
+   * document.addEventListener( 'touchstart', function(){}, {passive: false} );
+   * This code prevents the error messages on chrome:
+   * [Intervention] Unable to preventDefault inside passive event listener 
+   * due to target being treated as passive. See <URL>
+   */
+  </script>
+  <!-- -->
+  <script>
+  //
+  var ply = null;
+  //
+  var aLocalStorage = { "vol":20,"sta":0,"hpf":10,"eql":0,"eqh":0 };
+  //
+  var AudioContext = window.AudioContext || window.webkitAudioContext;
+  var AudioCtx = null;
+  var AudioVol = null;
+  var AudioHpf  = null;
+  var AudioEqL = null;
+  var AudioEqH = null;
+  var AudioInit = false;
+
+  function init() 
+  {
+    if( ! AudioInit )
+    {
+      try
+      {
+        AudioCtx = new AudioContext();
+        track = AudioCtx.createMediaElementSource( ply );
+        AudioVol = AudioCtx.createGain();
+        //
+        AudioHpf = AudioCtx.createBiquadFilter();
+        AudioHpf.type = "highpass";
+        // AudioHpf.frequency.value = 10;
+        AudioHpf.frequency.value = aLocalStorage["hpf"];
+        //
+        AudioEqL = AudioCtx.createBiquadFilter();
+        AudioEqL.type = "lowshelf";
+        AudioEqL.frequency.value = 600;
+        // AudioEqL.gain.value = 0;
+        AudioEqL.gain.value = aLocalStorage["eql"];
+        //
+        AudioEqH = AudioCtx.createBiquadFilter();
+        AudioEqH.type = "highshelf";
+        AudioEqH.frequency.value = 5000;
+        // AudioEqH.gain.value = 0;
+        AudioEqH.gain.value = aLocalStorage["eqh"];
+        //
+        track.connect( AudioVol ).connect( AudioEqL ).connect( AudioEqH ).connect( AudioHpf ).connect( AudioCtx.destination );
+        AudioInit = true;
+      }
+      catch( e )
+      {
+      }
+    }
+  }
+ 
+  /**
+   *  This function sets the player.
+   *  Supported command (sCmd) are:
+   *  "play", "stop", "volume"
+   *  @param  sCmd    command
+   *  @param  sParam  optional parameter
+   */
+  function playerSet( sCmd, sParam="" )
+  {
+    if( null == ply )
+    {
+      ply = document.getElementById( 'player' );
+      ply.onabort     = function(){ loading( true, "Abbruch der Verbindung" ); };
+      ply.oncanplay   = function(){ loading( true, "Verbinde..." ); };
+      ply.onended     = function(){ loading( true, "Verbindung beendet" ); };
+      ply.error       = function(){ loading( true, "Verbindungsfehler" ); };
+      ply.onplay      = function(){ loading( true, "Verbinde." ); };
+      // ply.onprogress  = function(){ loading( true, "onprogress" ); };
+      ply.onplaying   = function(){ loading( false ); };
+      ply.onloadstart = function(){ loading( true, "Verbinde.." ); };
+      ply.onloadeddata= function(){ loading( true, "Verbinde...." ); };
+      ply.stalled     = function(){ loading( true, "Verbinde gleich" ); };
+      ply.suspend     = function(){ loading( true, "Verbindung pausiert" ); };
+      ply.waiting     = function(){ loading( true, "Warte auf Verbindung" ); };
+      ply.crossOrigin = "anonymous";
+    }
+    //
+    init();
+    //
+    if( sCmd == "toggle" )                                  //command toggle?
+    {                                                       // yes, then...
+      sCmd = "stop";                                        // set default command "stop"
+      if( ply.paused )                                      // is player is paused mode?
+      {                                                     //  yes, then...
+        sCmd = "play";                                      //  set player to "play"
+      }
+    }
+    //
+    switch( sCmd )                                          //handle commands
+    {
+    case "show":
+      $("#playstate1").removeClass( "ui-icon-delete" );
+      $("#playstate1").addClass( "ui-icon-audio" );
+      $("#playstate2").removeClass( "ui-icon-delete" );
+      $("#playstate2").addClass( "ui-icon-audio" );
+      // icon audio 
+      break;
+    case "play":
+      ply.pause();
+      if( sParam.length > 0 ) {  ply.src = sParam; }
+      ply.crossOrigin = "anonymous";
+      ply.play();
+      // (nVol-100)/40
+      ply.volume = Math.pow( 10, (aLocalStorage["vol"]-100)/40 );
+      $("#playstate1").removeClass( "ui-icon-delete" );
+      $("#playstate1").addClass( "ui-icon-audio" );
+      $("#playstate2").removeClass( "ui-icon-delete" );
+      $("#playstate2").addClass( "ui-icon-audio" );
+      // icon audio 
+      break;
+    case "stop":
+      if( sParam.length > 0 ) {  ply.src = sParam; }
+      ply.pause();
+      $("#playstate1").removeClass( "ui-icon-audio" );
+      $("#playstate1").addClass( "ui-icon-delete" );
+      $("#playstate2").removeClass( "ui-icon-audio" );
+      $("#playstate2").addClass( "ui-icon-delete" );
+      // icon delete
+      break;
+    case "volume":
+      ply.volume = Math.pow( 10, (aLocalStorage["vol"]-100)/40 );
+      break;
+    default:
+      ply.pause();
+      break;
+    }
+  }
+  
+  /**
+   *  This function will be called, if the user
+   *  selects a radio station.
+   *  @param nIdx index of the current radio station
+   */
+  function playStation( nIdx, nMarkOnly=0 )
+  {
+    $("[id^='sta']").removeClass( "selected" );             //remove all selected items
+    $("#sta"+nIdx).addClass( "selected" );                  //select clicked radio station
+    document.getElementById( "header" ).innerHTML = "Du hörst "+aStations[nIdx].sName;  //update headline
+    if( 0 != nMarkOnly )
+    {
+      grpToggle( $("#sta"+nIdx).attr( "name" ) );
+    }
+    else
+    {
+      playerSet( "play", aStations[nIdx].sLink );             //start player
+      aLocalStorage["sta"] = nIdx;                            //set the new station index
+      storeSets();                                            //store the settings
+    }
+  }
+
+  /**
+   *  This function toggles the player state 
+   *  from play->stop or from stop->play.
+   */
+  function playerToggle()
+  {
+    playerSet( "toggle" );
+  }
+
+  /**
+   *  This function opens/closes a group of radiostations.
+   *  @param  sId   id of the group
+   */
+  function grpToggle( sId )
+  {
+    let aEle = document.getElementsByName( sId );
+    let sDis = "none";
+    let sSel = "#"+sId;
+    if( aEle[0].style.display == "none" )
+    {
+      sDis = "block";
+      $(sSel).removeClass( "ui-icon-carat-u" );
+      $(sSel).addClass( "ui-icon-carat-d" );
+    }
+    else
+    {
+      $(sSel).removeClass( "ui-icon-carat-d" );
+      $(sSel).addClass( "ui-icon-carat-u" );
+    }
+    //
+    for( let nIdx=0; nIdx < aEle.length; nIdx++ )
+    {
+      aEle[nIdx].style.display = sDis;
+    }
+  }
+  
+  /**
+   *  This function sets the current volume of the
+   */
+  function volume( nVol )
+  {
+    playerSet( "volume", (nVol-100)/40 );
+    try { $("#vol1").val( nVolume ).slider( "refresh" ); }
+    catch( e ) { };
+    try { $("#vol2").val( nVolume ).slider( "refresh" ); }
+    catch( e ) { };
+    //
+    playerSet( "volume", (nVol-100)/40 );
+    aLocalStorage["vol"] = nVol;
+    storeSets();
+    return false; //similar to preventDefault() call
+  }
+  
+  /**
+   *  This function shows all stations
+   */
+  function showStations()
+  {
+    let sList = "";
+    let sStation = "";
+    let nStation = 0;
+    for( let nIdx=0; nIdx<aStations.length; nIdx++ )
+    {
+      if( sStation != aStations[nIdx].sStation )
+      {
+        nStation++;
+        sStation = aStations[nIdx].sStation;
+        sList   += "<li class='ui-li-static ui-body-inherit' onclick='grpToggle(\"grp"+nStation+"\");'>";
+        sList   += "<a href='' id='grp"+nStation+"' class='ui-btn-icon-right ui-icon-carat-u' style='text-decoration:none;' >";
+        sList   += sStation;
+        sList   += "</a>";
+        sList   += "</li>\n";
+      }
+      sList += "<li id='sta"+nIdx+"' data-icon='audio' class='ui-child' style='display:none;' name='grp"+nStation+"' onclick='playStation("+nIdx+");'>";
+      sList += "<a href='' class='ui-btn ui-btn-icon-right ui-icon-audio'>";
+      sList += aStations[nIdx].sName;
+      sList += "</a>";
+      sList += "</li>\n";
+    }  //for()
+    document.getElementById( "stations" ).innerHTML = sList;
+    $("[id^=grp]").css( "color", "grey" );
+  }
+
+  /**
+   *  This function will restore the app settings
+   *  from the webbrowser local storage.
+   */
+  function restoreSets()
+  {
+    let aKeys = Object.keys( aLocalStorage );
+    let nKey  = 0;
+    let nVal  = 0;
+    for( nKey=0; nKey<aKeys.length; nKey++ )
+    {
+      nVal = localStorage.getItem( aKeys[nKey] );
+      if( null != nVal )
+      { aLocalStorage[aKeys[nKey]] = nVal; }
+    }
+    playStation( aLocalStorage["sta"], 1 );
+  }
+  
+  /**
+   *  This function will store the current app settings
+   *  to the webbrowser local storage.
+   */
+  function storeSets()
+  {
+    let aKeys = Object.keys( aLocalStorage );
+    let nKey  = 0;
+    for( nKey=0; nKey<aKeys.length; nKey++ )
+    {
+      localStorage.setItem( aKeys[nKey], aLocalStorage[aKeys[nKey]] );
+    }
+  }
+  
+  function loading( bDisplay, sText = "" )
+  {
+    alert( "CALL LOADING: "+sText );
+    if( true === bDisplay )
+    {
+      $.mobile.loading( "show", 
+        {
+          text: sText,  textVisible: true,
+          theme: "a",   textonly: false
+          // html: "<button onclick='loading(false);'>Close</button>" 
+        } );
+    }
+    else
+    {
+      $.mobile.loading( "hide" );
+    }
+  }
+  
+  /**
+   *  This function will be called, if any slider
+   *  in the applcation has changed.
+   *  @param  Ele   DOM-element slider id
+   */
+  function sliderChange( Ele )
+  {
+    let nVal = Ele.value;
+    let sEle = Ele.id;
+    $("#"+sEle).slider().val( nVal );
+    $("#"+sEle).slider( "refresh" );
+    switch( sEle )
+    {
+    case "hpf":
+      if( null != AudioHpf ) { AudioHpf.frequency.value = nVal; } 
+      aLocalStorage["hpf"] = nVal;
+      break;
+    case "eql":
+      if( null != AudioEqL ) { AudioEqL.gain.value = nVal; }
+      aLocalStorage["eql"] = nVal;
+      break;
+    case "eqh":
+      if( null != AudioEqH ) { AudioEqH.gain.value = nVal; }
+      aLocalStorage["eqh"] = nVal;
+      break;
+    default:
+      break;
+    } //switch(sEle)
+    storeSets();
+  }
+  
+  function pageDisplay( sPageId )
+  {
+    if( "set" == sPageId )
+    {
+      $("#vol2").val( aLocalStorage["vol"] ).slider( "refresh" );; 
+      $("#hpf").val( aLocalStorage["hpf"] ).slider( "refresh" );
+      $("#eql").val( aLocalStorage["eql"] ).slider( "refresh" );
+      $("#eqh").val( aLocalStorage["eqh"] ).slider( "refresh" );
+    }
+    if( "main" == sPageId )
+    {
+      $("#vol1").val( aLocalStorage["vol"] ).slider( "refresh" );
+    }
+  }
+  
+  function pageInit()
+  {
+    $(document).on( "pagechange", function( event, data ) 
+      { pageDisplay( data.toPage.attr("id") ); } 
+    );
+    pageDisplay( "main" );
+  }
+  
+  </script>
+  <!-- -->
+  <style>
+    .selected 
+    { 
+      border-top:    1px solid #f4859e;
+      border-bottom: 1px solid #f4859e;
+      border-left:  10px solid #f4859e;
+      border-right:  1px solid #f4859e;
+    }
+    .theme 
+    { 
+      background-color: NavajoWhite;
+    }
+    .neomorph_5
+    {
+      border-radius:10px;
+      background:linear-gradient(145deg, #e6e6e6, #ffffff);
+      box-shadow:5px 5px 10px #d9d9d9,-5px -5px 10px #ffffff;
+    }
+    .neomorph_10
+    {
+      border-radius:5px;
+      background:linear-gradient(145deg, #e6e6e6, #ffffff);
+      box-shadow:10px 10px 30px #d9d9d9,-10px -10px 30px #ffffff;    
+    }
+  </style>
+  <!-- -->
+</head>
+<!-- ******************************************************* -->
+<body onload="showStations();restoreSets();pageInit();">
+<audio id="player" crossorigin="anonymous" type="audio/mpeg"></audio>
+
+<div data-role="page" id="main" style="background-color:white;border:0px;">
+  <!-- OVERALL HEADER -->
+  <div class="header" data-role="header" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed">
+    <h4 id="header" style="margin:0px;">Radio Sender - Station</h4> 
+    <a href="#set" data-icon="gear" data-iconpos="notext" class="ui-btn-icon-right">Search</a>
+  </div>
+  <!-- OVERALL FOOTER -->
+  <div id="footer" data-role="footer" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed" data-tap-toggle="false">
+    <table border="0">
+      <tr>
+        <td style="width:calc(100vw - 3em);">
+          <input id="vol1" type="range" id="vol" min="0" max="100" value="10" onchange="volume(this.value);">
+        </td>
+        <td style="width:2em;"> 
+          <button id="playstate1" style="width:3em;" class="ui-btn ui-shadow ui-corner-all ui-icon-delete ui-btn-icon-notext ui-btn-b ui-btn-icon-top ui-btn-inline" onclick="playerToggle();">
+          </button>
+        </td>
+      </tr>
+    </table>
+  </div>
+  <!-- CONTENT -->
+  <div role="main" class="ui-content" style="overflow:hidden;height:100vh;">
+    <ul id="stations" data-role="listview" data-inset="true" class="neomorph_10">
+  </div>  <!-- main -->
+</div>  <!-- /page -->
+
+<div data-role="page" id="set" style="background-color:white;border:0px;">
+  <!-- OVERALL HEADER -->
+  <div class="header" data-role="header" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed">
+    <h4 id="header" style="margin:0px;">Radio Sender - Station</h4> 
+    <a href="#main" data-icon="home" data-iconpos="notext" class="ui-btn-icon-right">Search</a>
+  </div>
+  <!-- OVERALL FOOTER -->
+  <div id="footer" data-role="footer" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed" data-tap-toggle="false">
+    <table border="0">
+      <tr>
+        <td style="width:calc(100vw - 3em);">
+          <input id="vol2" type="range" id="vol" min="0" max="100" value="10" onchange="volume(this.value);">
+        </td>
+        <td style="width:2em;"> 
+          <button id="playstate2" style="width:3em;" class="ui-btn ui-shadow ui-corner-all ui-icon-delete ui-btn-icon-notext ui-btn-b ui-btn-icon-top ui-btn-inline" onclick="playerToggle();">
+          </button>
+        </td>
+      </tr>
+    </table>
+  </div>
+  <!-- CONTENT -->
+  <div role="main" class="ui-content" style="overflow:hidden;height:100vh;">
+    <div data-role="collapsible" data-collapsed="false" class="neomorph_10">
+      <h4>Hochpass-Filter</h4>
+      <input type="range" name="hpf" id="hpf" class="neomorph_5" data-highlight="true" min="10" max="300" step="10" value="10" onchange="sliderChange(this);">
+    </div>
+    <div data-role="collapsible" data-collapsed="false" class="neomorph_10">
+      <h4>Bass / Höhen</h4>
+      <input type="range" name="eql" id="eql" class="neomorph_5" data-highlight="true" min="-6" max="6" step="1" value="0" onchange="sliderChange(this);">
+      <input type="range" name="eqh" id="eqh" class="neomorph_5" data-highlight="true" min="-6" max="6" step="1" value="0" onchange="sliderChange(this);">
+    </div>
+    <!-- -->
+  </div>  <!-- main -->
+</div>  <!-- /page -->
+
+</body>
+</html>
