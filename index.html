@@ -2,26 +2,32 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <link rel="shortcut icon" type="image/x-icon" href="index.ico" />
+  <link rel="shortcut icon" type="image/x-icon" href="index.ico?v=9" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./radio_192.png?v=9" />
   <meta name="viewport" content="width=device-width,minimal-ui,initial-scale=1,maximum-scale=10">
   <meta name="description" content="WebApp">
-  <meta name="theme-color" content="blue">
+  <meta name="theme-color" content="#0b0918">
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="WebRadio">
   <title>WebRadio</title>
-  <link rel="manifest" href="./manifest.json">
-  <link rel="apple-touch-icon" href="./radio_192.png">
-  <link rel="stylesheet" href="http://code.jquery.com/mobile/1.4.5/jquery.mobile-1.4.5.min.css" />
-  <script src="http://code.jquery.com/jquery-1.11.1.min.js"></script>
-  <script src="http://code.jquery.com/mobile/1.4.5/jquery.mobile-1.4.5.min.js"></script>
+  <link rel="manifest" href="./manifest.json?v=4">
+  <link rel="apple-touch-icon" sizes="180x180" href="./radio_180.png?v=9">
+  <link rel="apple-touch-icon" sizes="192x192" href="./radio_192.png?v=9">
+  <link rel="stylesheet" href="./jquery.mobile-1.4.5.min.css" />
+  <script src="./jquery-1.11.3.min.js"></script>
+  <script src="./jquery.mobile-1.4.5.min.js"></script>
   <script src="./webradio.js"></script>
   <script src="./stations.js"></script>
   <!-- SERVICE WORKER ------------------------------------------ -->
   <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function() {
-      navigator.serviceWorker.register('./serviceworker.js').then(function(registration) {
+      navigator.serviceWorker.register('./serviceworker.js?v=9', { updateViaCache: 'none' }).then(function(registration) {
         // Registration was successful
         console.log('ServiceWorker registration successful with scope: ', registration.scope);
+        registration.update().catch(function(){});
       }, function(err) {
         // registration failed :(
         console.log('ServiceWorker registration failed: ', err);
@@ -52,6 +58,43 @@
   var AudioEqL = null;
   var AudioEqH = null;
   var AudioInit = false;
+  var bLoadingShown = false;
+
+  /**
+   *  Returns an inline SVG icon.
+   *  @param sName  name of the icon
+   */
+  function iconGet( sName )
+  {
+    let aIcons =
+    {
+      play:    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72c0 .8.87 1.3 1.56.9l10.5-6.86a1.05 1.05 0 0 0 0-1.8L9.56 4.24A1.05 1.05 0 0 0 8 5.14Z"/></svg>',
+      pause:   '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.5"/><rect x="13.5" y="5" width="4" height="14" rx="1.5"/></svg>',
+      music:   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6Z"/></svg>',
+      chevron: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6Z"/></svg>'
+    };
+    return aIcons[sName] || "";
+  }
+
+  /**
+   *  Updates the play/pause buttons.
+   *  @param bPlaying  true, if the player is running
+   */
+  function setPlayState( bPlaying )
+  {
+    let sIcon = iconGet( bPlaying ? "pause" : "play" );
+    let aBtn  = [ document.getElementById("playstate1"), document.getElementById("playstate2") ];
+    for( let nBtn=0; nBtn<aBtn.length; nBtn++ )
+    {
+      if( null != aBtn[nBtn] )
+      {
+        aBtn[nBtn].innerHTML = sIcon;
+        aBtn[nBtn].setAttribute( "aria-label", bPlaying ? "Wiedergabe pausieren" : "Wiedergabe starten" );
+      }
+    }
+    $( ".play-btn" ).toggleClass( "is-playing", bPlaying );
+    $( ".station-list" ).toggleClass( "is-paused", ! bPlaying );
+  }
 
   function init() 
   {
@@ -101,18 +144,13 @@
     if( null == ply )
     {
       ply = document.getElementById( 'player' );
-      ply.onabort     = function(){ loading( true, "Abbruch der Verbindung" ); };
-      ply.oncanplay   = function(){ loading( true, "Verbinde..." ); };
-      ply.onended     = function(){ loading( true, "Verbindung beendet" ); };
-      ply.error       = function(){ loading( true, "Verbindungsfehler" ); };
-      ply.onplay      = function(){ loading( true, "Verbinde." ); };
-      // ply.onprogress  = function(){ loading( true, "onprogress" ); };
-      ply.onplaying   = function(){ loading( false ); };
-      ply.onloadstart = function(){ loading( true, "Verbinde.." ); };
-      ply.onloadeddata= function(){ loading( true, "Verbinde...." ); };
-      ply.stalled     = function(){ loading( true, "Verbinde gleich" ); };
-      ply.suspend     = function(){ loading( true, "Verbindung pausiert" ); };
-      ply.waiting     = function(){ loading( true, "Warte auf Verbindung" ); };
+      ply.onloadstart = function(){ loading( true ); };
+      ply.onwaiting   = function(){ loading( true ); };
+      ply.onplaying   = function(){ loading( false ); setPlayState( true ); };
+      ply.onpause     = function(){ loading( false ); setPlayState( false ); };
+      ply.onended     = function(){ loading( false ); setPlayState( false ); };
+      ply.onabort     = function(){ loading( false ); };
+      ply.onerror     = function(){ loading( false ); setPlayState( false ); };
       ply.crossOrigin = "anonymous";
     }
     //
@@ -130,11 +168,7 @@
     switch( sCmd )                                          //handle commands
     {
     case "show":
-      $("#playstate1").removeClass( "ui-icon-delete" );
-      $("#playstate1").addClass( "ui-icon-audio" );
-      $("#playstate2").removeClass( "ui-icon-delete" );
-      $("#playstate2").addClass( "ui-icon-audio" );
-      // icon audio 
+      setPlayState( ! ply.paused );
       break;
     case "play":
       ply.pause();
@@ -143,20 +177,12 @@
       ply.play();
       // (nVol-100)/40
       ply.volume = Math.pow( 10, (aLocalStorage["vol"]-100)/40 );
-      $("#playstate1").removeClass( "ui-icon-delete" );
-      $("#playstate1").addClass( "ui-icon-audio" );
-      $("#playstate2").removeClass( "ui-icon-delete" );
-      $("#playstate2").addClass( "ui-icon-audio" );
-      // icon audio 
+      setPlayState( true );
       break;
     case "stop":
       if( sParam.length > 0 ) {  ply.src = sParam; }
       ply.pause();
-      $("#playstate1").removeClass( "ui-icon-audio" );
-      $("#playstate1").addClass( "ui-icon-delete" );
-      $("#playstate2").removeClass( "ui-icon-audio" );
-      $("#playstate2").addClass( "ui-icon-delete" );
-      // icon delete
+      setPlayState( false );
       break;
     case "volume":
       ply.volume = Math.pow( 10, (aLocalStorage["vol"]-100)/40 );
@@ -176,7 +202,10 @@
   {
     $("[id^='sta']").removeClass( "selected" );             //remove all selected items
     $("#sta"+nIdx).addClass( "selected" );                  //select clicked radio station
-    document.getElementById( "header" ).innerHTML = "Du hörst "+aStations[nIdx].sName;  //update headline
+    let eleHead = document.getElementById( "now-playing" );
+    if( null != eleHead )
+    { eleHead.textContent = "Du hörst "+aStations[nIdx].sName; }        //update headline
+    document.title = aStations[nIdx].sName + " – WebRadio";
     if( 0 != nMarkOnly )
     {
       grpToggle( $("#sta"+nIdx).attr( "name" ) );
@@ -209,14 +238,12 @@
     let sSel = "#"+sId;
     if( aEle[0].style.display == "none" )
     {
-      sDis = "block";
-      $(sSel).removeClass( "ui-icon-carat-u" );
-      $(sSel).addClass( "ui-icon-carat-d" );
+      sDis = "flex";
+      $(sSel).addClass( "open" ).attr( "aria-expanded", "true" );
     }
     else
     {
-      $(sSel).removeClass( "ui-icon-carat-d" );
-      $(sSel).addClass( "ui-icon-carat-u" );
+      $(sSel).removeClass( "open" ).attr( "aria-expanded", "false" );
     }
     //
     for( let nIdx=0; nIdx < aEle.length; nIdx++ )
@@ -230,14 +257,13 @@
    */
   function volume( nVol )
   {
-    playerSet( "volume", (nVol-100)/40 );
-    try { $("#vol1").val( nVolume ).slider( "refresh" ); }
+    aLocalStorage["vol"] = nVol;
+    playerSet( "volume" );
+    try { $("#vol1").val( nVol ).slider( "refresh" ); }
     catch( e ) { };
-    try { $("#vol2").val( nVolume ).slider( "refresh" ); }
+    try { $("#vol2").val( nVol ).slider( "refresh" ); }
     catch( e ) { };
     //
-    playerSet( "volume", (nVol-100)/40 );
-    aLocalStorage["vol"] = nVol;
     storeSets();
     return false; //similar to preventDefault() call
   }
@@ -256,20 +282,25 @@
       {
         nStation++;
         sStation = aStations[nIdx].sStation;
-        sList   += "<li class='ui-li-static ui-body-inherit' onclick='grpToggle(\"grp"+nStation+"\");'>";
-        sList   += "<a href='' id='grp"+nStation+"' class='ui-btn-icon-right ui-icon-carat-u' style='text-decoration:none;' >";
-        sList   += sStation;
+        sList   += "<li class='group-item'>";
+        sList   += "<a href='javascript:void(0)' id='grp"+nStation+"' class='group-toggle' aria-expanded='false' onclick='grpToggle(\"grp"+nStation+"\"); return false;'>";
+        sList   += "<span class='group-name'>"+sStation+"</span>";
+        sList   += "<span class='chevron'>"+iconGet("chevron")+"</span>";
         sList   += "</a>";
         sList   += "</li>\n";
       }
-      sList += "<li id='sta"+nIdx+"' data-icon='audio' class='ui-child' style='display:none;' name='grp"+nStation+"' onclick='playStation("+nIdx+");'>";
-      sList += "<a href='' class='ui-btn ui-btn-icon-right ui-icon-audio'>";
-      sList += aStations[nIdx].sName;
-      sList += "</a>";
+      let sGenre = genreGetText( aStations[nIdx].nGenre );
+      if( "" == sGenre ) { sGenre = sStation; }
+      sList += "<li id='sta"+nIdx+"' class='station-item' role='button' tabindex='0' style='display:none;' name='grp"+nStation+"' onclick='playStation("+nIdx+");' onkeydown='if(event.key===\"Enter\"||event.key===\" \"){event.preventDefault();playStation("+nIdx+");}'>";
+      sList += "<span class='station-icon'>"+iconGet("music")+"</span>";
+      sList += "<span class='station-info'>";
+      sList += "<span class='station-name'>"+aStations[nIdx].sName+"</span>";
+      sList += "<span class='station-genre'>"+sGenre+"</span>";
+      sList += "</span>";
+      sList += "<span class='station-eq' aria-hidden='true'><i></i><i></i><i></i></span>";
       sList += "</li>\n";
     }  //for()
     document.getElementById( "stations" ).innerHTML = sList;
-    $("[id^=grp]").css( "color", "grey" );
   }
 
   /**
@@ -287,7 +318,10 @@
       if( null != nVal )
       { aLocalStorage[aKeys[nKey]] = nVal; }
     }
-    playStation( aLocalStorage["sta"], 1 );
+    let nSta = parseInt( aLocalStorage["sta"], 10 );
+    if( isNaN( nSta ) || nSta < 0 || nSta >= aStations.length ) { nSta = 0; }
+    aLocalStorage["sta"] = nSta;
+    playStation( nSta, 1 );
   }
   
   /**
@@ -304,20 +338,23 @@
     }
   }
   
-  function loading( bDisplay, sText = "" )
+  function loading( bDisplay )
   {
-    alert( "CALL LOADING: "+sText );
     if( true === bDisplay )
     {
-      $.mobile.loading( "show", 
-        {
-          text: sText,  textVisible: true,
-          theme: "a",   textonly: false
-          // html: "<button onclick='loading(false);'>Close</button>" 
-        } );
+      if( ! bLoadingShown )
+      {
+        bLoadingShown = true;
+        $.mobile.loading( "show", 
+          {
+            textVisible: false,
+            theme: "a",   textonly: false
+          } );
+      }
     }
-    else
+    else if( bLoadingShown )
     {
+      bLoadingShown = false;
       $.mobile.loading( "hide" );
     }
   }
@@ -355,6 +392,7 @@
   
   function pageDisplay( sPageId )
   {
+    setPlayState( null != ply && ! ply.paused );
     if( "set" == sPageId )
     {
       $("#vol2").val( aLocalStorage["vol"] ).slider( "refresh" );; 
@@ -379,96 +417,707 @@
   </script>
   <!-- -->
   <style>
-    .selected 
-    { 
-      border-top:    1px solid #f4859e;
-      border-bottom: 1px solid #f4859e;
-      border-left:  10px solid #f4859e;
-      border-right:  1px solid #f4859e;
-    }
-    .theme 
-    { 
-      background-color: NavajoWhite;
-    }
-    .neomorph_5
+    :root
     {
-      border-radius:10px;
-      background:linear-gradient(145deg, #e6e6e6, #ffffff);
-      box-shadow:5px 5px 10px #d9d9d9,-5px -5px 10px #ffffff;
+      --bg:      #0b0918;
+      --text:    #f6f4ff;
+      --muted:   #a9a4c9;
+      --glass:   rgba(255,255,255,.06);
+      --stroke:  rgba(255,255,255,.12);
+      --pink:    #ff2e97;
+      --violet:  #8b5cf6;
+      --cyan:    #22d3ee;
+      --grad:      linear-gradient(135deg, #ff2e97 0%, #8b5cf6 52%, #22d3ee 100%);
+      --grad-soft: linear-gradient(135deg, rgba(255,46,151,.22), rgba(139,92,246,.18) 55%, rgba(34,211,238,.18));
     }
-    .neomorph_10
+
+    *, *::before, *::after
     {
-      border-radius:5px;
-      background:linear-gradient(145deg, #e6e6e6, #ffffff);
-      box-shadow:10px 10px 30px #d9d9d9,-10px -10px 30px #ffffff;    
+      text-shadow: none !important;
+    }
+    html, body
+    {
+      background: var(--bg) !important;
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    body
+    {
+      color: var(--text) !important;
+      background:
+        radial-gradient(900px 620px at 10% 6%,  rgba(255,46,151,.30), transparent 62%),
+        radial-gradient(820px 620px at 92% 10%, rgba(34,211,238,.20), transparent 60%),
+        radial-gradient(900px 720px at 50% 110%, rgba(139,92,246,.32), transparent 62%),
+        linear-gradient(160deg, #0b0918 0%, #150f2e 55%, #0b0918 100%) !important;
+      background-attachment: fixed !important;
+    }
+    .ui-page, .ui-page-theme-a
+    {
+      background: transparent !important;
+      color: var(--text) !important;
+    }
+    .app-content
+    {
+      padding: 78px 14px 108px !important;
+      background: transparent !important;
+      overflow: visible !important;
+    }
+
+    /* ---------- Header ---------- */
+    .app-header.ui-header
+    {
+      box-sizing: border-box !important;
+      background: var(--grad) !important;
+      border: 0 !important;
+      border-radius: 0 0 22px 22px !important;
+      box-shadow: 0 10px 34px rgba(255,46,151,.35), inset 0 -1px 0 rgba(255,255,255,.18) !important;
+      min-height: 58px !important;
+      padding: 0 12px !important;
+      display: flex !important;
+      align-items: center;
+    }
+    .app-header .header-title,
+    .app-header .ui-title
+    {
+      flex: 1;
+      margin: 0 !important;
+      padding: 15px 58px 15px 4px !important;
+      font-size: 1.02rem !important;
+      font-weight: 800 !important;
+      letter-spacing: .03em;
+      color: #fff !important;
+      text-align: left !important;
+      text-shadow: 0 2px 12px rgba(0,0,0,.28);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #set .app-header .header-title,
+    #set .app-header .ui-title
+    {
+      padding: 15px 4px 15px 58px !important;
+    }
+    .app-header .icon-btn,
+    .app-header .icon-btn.ui-btn
+    {
+      position: absolute !important;
+      right: 12px !important;
+      left: auto !important;
+      top: 50% !important;
+      transform: translateY(-50%);
+      width: 40px !important;
+      height: 40px !important;
+      min-width: 40px !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      border-radius: 12px !important;
+      background: rgba(255,255,255,.18) !important;
+      border: 1px solid rgba(255,255,255,.38) !important;
+      box-shadow: 0 4px 14px rgba(0,0,0,.18) !important;
+      color: #fff !important;
+      text-shadow: none !important;
+    }
+    .app-header .icon-btn.icon-btn-left { right: auto !important; left: 12px !important; }
+    .app-header .icon-btn svg
+    {
+      width: 21px; height: 21px;
+      fill: none; stroke: currentColor; stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round;
+    }
+    .app-header .icon-btn:active { transform: translateY(-50%) scale(.94); }
+
+    /* ---------- Footer / player bar ---------- */
+    .app-footer.ui-footer
+    {
+      box-sizing: border-box !important;
+      background: rgba(13,10,30,.86) !important;
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+      border: 0 !important;
+      border-top: 1px solid var(--stroke) !important;
+      border-radius: 22px 22px 0 0 !important;
+      box-shadow: 0 -12px 40px rgba(0,0,0,.5) !important;
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom)) !important;
+    }
+    .player-bar { display: flex; align-items: center; gap: 12px; }
+    .player-bar .volume-icon { display: flex; color: var(--muted); flex: 0 0 auto; }
+    .player-bar .volume-icon svg { width: 20px; height: 20px; fill: currentColor; }
+    .player-bar .ui-slider { flex: 1 1 auto; min-width: 0; margin: 0 !important; }
+    .app-footer .ui-slider-input { display: none !important; }
+    .app-footer .ui-slider-track { margin: 0 !important; }
+
+    /* ---------- Sliders ---------- */
+    .ui-slider-track
+    {
+      top: 12px !important;
+      height: 6px !important;
+      border: 1px solid rgba(255,255,255,.14) !important;
+      border-radius: 999px !important;
+      background: rgba(255,255,255,.10) !important;
+      box-shadow: inset 0 1px 4px rgba(0,0,0,.45) !important;
+    }
+    .ui-slider-bg
+    {
+      height: 100% !important;
+      border-radius: 999px !important;
+      background: var(--grad) !important;
+      box-shadow: 0 0 14px rgba(255,46,151,.6);
+    }
+    .ui-slider-handle.ui-btn
+    {
+      width: 32px !important;
+      height: 32px !important;
+      min-width: 32px !important;
+      margin-left: -16px !important;
+      margin-top: -16px !important;
+      padding: 0 !important;
+      box-sizing: border-box;
+      border: 3px solid #fff !important;
+      border-radius: 50% !important;
+      background: var(--pink) !important;
+      box-shadow: 0 0 0 4px rgba(255,46,151,.22), 0 0 18px rgba(255,46,151,.8) !important;
+    }
+    .ui-slider-handle.ui-btn:active { transform: scale(1.08); }
+
+    .play-btn.ui-btn
+    {
+      width: 56px !important;
+      height: 56px !important;
+      min-width: 56px !important;
+      flex: 0 0 auto;
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      padding: 0 !important;
+      margin: 0 !important;
+      box-sizing: border-box;
+      border: 0 !important;
+      border-radius: 50% !important;
+      background: var(--grad) !important;
+      box-shadow: 0 8px 24px rgba(255,46,151,.5), inset 0 1px 0 rgba(255,255,255,.4) !important;
+      text-shadow: none !important;
+      transition: transform .15s ease, box-shadow .2s ease;
+    }
+    .play-btn.ui-btn svg { width: 24px; height: 24px; fill: #fff; }
+    .play-btn.ui-btn:active { transform: scale(.94); }
+    .play-btn.is-playing { animation: pulseGlow 2.2s ease-in-out infinite; }
+
+    /* ---------- Station list ---------- */
+    .station-list.ui-listview
+    {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+    }
+    .station-list > li
+    {
+      list-style: none;
+      margin: 0 0 10px !important;
+      padding: 0 !important;
+      background: var(--glass) !important;
+      border: 1px solid var(--stroke) !important;
+      border-radius: 16px !important;
+      overflow: hidden;
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 26px rgba(0,0,0,.22) !important;
+      transition: transform .15s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+    .station-list > li.group-item
+    {
+      background: linear-gradient(135deg, rgba(255,46,151,.16), rgba(139,92,246,.12)) !important;
+      border-color: rgba(255,46,151,.28) !important;
+    }
+    .station-list .group-toggle
+    {
+      display: flex !important;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px !important;
+      color: var(--text) !important;
+      text-decoration: none !important;
+      font-weight: 800;
+      font-size: .95rem;
+      letter-spacing: .02em;
+      background: transparent !important;
+      border: 0 !important;
+      text-shadow: none !important;
+    }
+    .station-list .group-toggle .group-name { flex: 1; }
+    .station-list .group-toggle .chevron
+    {
+      display: flex;
+      color: var(--pink);
+      transform: rotate(-90deg);
+      transition: transform .28s ease;
+    }
+    .station-list .group-toggle.open .chevron { transform: rotate(0deg); }
+    .station-list .group-toggle .chevron svg { width: 20px; height: 20px; fill: currentColor; }
+
+    .station-list > li.station-item
+    {
+      padding: 12px 14px !important;
+    }
+    .station-item
+    {
+      display: flex;
+      box-sizing: border-box !important;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px !important;
+      cursor: pointer;
+      outline: none;
+    }
+    .station-item .station-icon
+    {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      flex: 0 0 auto;
+      border-radius: 12px;
+      background: var(--grad-soft);
+      border: 1px solid rgba(255,255,255,.14);
+      color: var(--cyan);
+      transition: background .2s ease, color .2s ease, box-shadow .2s ease;
+    }
+    .station-item .station-icon svg { width: 20px; height: 20px; fill: currentColor; }
+    .station-item .station-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+    .station-item .station-name
+    {
+      font-weight: 700;
+      font-size: .96rem;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .station-item .station-genre
+    {
+      margin-top: 2px;
+      font-size: .68rem;
+      letter-spacing: .10em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .station-item .station-eq
+    {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 18px;
+      opacity: 0;
+      transition: opacity .2s ease;
+    }
+    .station-item .station-eq i
+    {
+      width: 3px;
+      border-radius: 3px;
+      background: var(--grad);
+      animation: eqBounce .9s ease-in-out infinite;
+    }
+    .station-item .station-eq i:nth-child(1) { height: 45%; animation-delay: 0s; }
+    .station-item .station-eq i:nth-child(2) { height: 90%; animation-delay: .18s; }
+    .station-item .station-eq i:nth-child(3) { height: 60%; animation-delay: .36s; }
+    .station-item.selected
+    {
+      background: linear-gradient(135deg, rgba(255,46,151,.24), rgba(139,92,246,.20)) !important;
+      border-color: rgba(255,46,151,.60) !important;
+      box-shadow: 0 0 0 1px rgba(255,46,151,.25), 0 10px 30px rgba(255,46,151,.20) !important;
+    }
+    .station-item.selected .station-icon
+    {
+      background: var(--grad);
+      color: #fff;
+      box-shadow: 0 0 18px rgba(255,46,151,.6);
+    }
+    .station-item.selected .station-eq { opacity: 1; }
+    .station-list.is-paused .station-item.selected .station-eq { opacity: .45; }
+    .station-list.is-paused .station-item.selected .station-eq i { animation-play-state: paused; }
+    .station-item:hover { border-color: rgba(255,255,255,.28) !important; transform: translateY(-1px); }
+    .station-item:active { transform: scale(.985); }
+
+    /* ---------- Settings ---------- */
+    .settings-card.ui-collapsible
+    {
+      margin: 0 0 16px !important;
+      background: var(--glass) !important;
+      border: 1px solid var(--stroke) !important;
+      border-radius: 18px !important;
+      overflow: hidden;
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 26px rgba(0,0,0,.22) !important;
+    }
+    .settings-card .ui-collapsible-heading { margin: 0 !important; border: 0 !important; }
+    .settings-card .ui-collapsible-heading-toggle:before,
+    .settings-card .ui-collapsible-heading-toggle:after
+    {
+      display: none !important;
+      background: none !important;
+    }
+    .settings-card .ui-collapsible-heading-toggle,
+    .settings-card .ui-collapsible-heading-toggle.ui-btn
+    {
+      display: flex !important;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px !important;
+      background: transparent !important;
+      background-image: none !important;
+      border: 0 !important;
+      color: var(--text) !important;
+      font-weight: 800;
+      text-shadow: none !important;
+    }
+    .settings-card .collapsible-icon { display: flex; color: var(--cyan); }
+    .settings-card .collapsible-icon svg
+    {
+      width: 20px; height: 20px;
+      fill: none; stroke: currentColor; stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round;
+    }
+    .settings-card .collapsible-label { flex: 1; }
+    .settings-card .collapsible-chevron { display: flex; color: var(--pink); transition: transform .28s ease; }
+    .settings-card .collapsible-chevron svg { width: 20px; height: 20px; fill: currentColor; }
+    .settings-card .ui-collapsible-heading-toggle.ui-icon-plus .collapsible-chevron { transform: rotate(-90deg); }
+    .settings-card .ui-collapsible-content
+    {
+      background: transparent !important;
+      border: 0 !important;
+      padding: 4px 16px 18px !important;
+    }
+    .settings-card .ui-slider { margin: 12px 0 !important; }
+    .settings-card .ui-slider-input
+    {
+      width: 52px !important;
+      padding: 5px 4px !important;
+      margin-right: 12px !important;
+      box-sizing: border-box;
+      background: rgba(255,255,255,.08) !important;
+      border: 1px solid var(--stroke) !important;
+      border-radius: 10px !important;
+      color: var(--text) !important;
+      font-weight: 700;
+      text-align: center;
+    }
+    .settings-card .ui-slider-track { margin-left: 78px !important; }
+
+    /* ---------- Install card ---------- */
+    .install-card
+    {
+      margin: 0 0 16px !important;
+      padding: 16px !important;
+      background: var(--glass) !important;
+      border: 1px solid var(--stroke) !important;
+      border-radius: 18px !important;
+      box-shadow: 0 8px 26px rgba(0,0,0,.22) !important;
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+    }
+    .install-card h4
+    {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 8px !important;
+      color: var(--text) !important;
+      font-weight: 800;
+      font-size: 1rem;
+      text-shadow: none !important;
+    }
+    .install-card .install-icon { display: flex; color: var(--cyan); }
+    .install-card .install-icon svg
+    {
+      width: 20px; height: 20px;
+      fill: none; stroke: currentColor; stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round;
+    }
+    .install-card p
+    {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: .84rem;
+      line-height: 1.5;
+    }
+    .install-card p strong { color: var(--text); }
+    .install-btn
+    {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--grad);
+      color: #fff;
+      font-weight: 800;
+      font-size: .9rem;
+      letter-spacing: .01em;
+      box-shadow: 0 8px 22px rgba(255,46,151,.42);
+      cursor: pointer;
+    }
+    .install-btn svg
+    {
+      width: 18px; height: 18px;
+      fill: none; stroke: currentColor; stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round;
+    }
+    .install-btn:active { transform: scale(.97); }
+
+    /* Header install shortcut (only visible when installable / on iOS) */
+    .app-header .icon-btn.install-header-btn { display: none !important; }
+    .app-header .icon-btn.install-header-btn.is-visible { display: flex !important; }
+    .app-header.has-install-btn .header-title,
+    .app-header.has-install-btn .ui-title { padding-left: 58px !important; }
+
+    /* ---------- Loader ---------- */
+    .ui-loader-default { opacity: 1 !important; }
+    .ui-loader .ui-icon-loading
+    {
+      width: 46px !important;
+      height: 46px !important;
+      background: conic-gradient(from 0deg, var(--pink), var(--violet), var(--cyan), var(--pink)) !important;
+      border-radius: 50% !important;
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 0);
+      mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 0);
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes eqBounce { 0%,100% { transform: scaleY(.55); } 50% { transform: scaleY(1); } }
+    @keyframes pulseGlow
+    {
+      0%,100% { box-shadow: 0 8px 24px rgba(255,46,151,.45), inset 0 1px 0 rgba(255,255,255,.4); }
+      50%     { box-shadow: 0 8px 34px rgba(34,211,238,.55), inset 0 1px 0 rgba(255,255,255,.4); }
     }
   </style>
   <!-- -->
 </head>
 <!-- ******************************************************* -->
-<body onload="showStations();restoreSets();pageInit();">
+<body onload="try { showStations(); restoreSets(); } catch (e) { console.error(e); } pageInit();">
 <audio id="player" crossorigin="anonymous" type="audio/mpeg"></audio>
 
-<div data-role="page" id="main" style="background-color:white;border:0px;">
+<div data-role="page" id="main">
   <!-- OVERALL HEADER -->
-  <div class="header" data-role="header" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed">
-    <h4 id="header" style="margin:0px;">Radio Sender - Station</h4> 
-    <a href="#set" data-icon="gear" data-iconpos="notext" class="ui-btn-icon-right">Search</a>
+  <div class="app-header" data-role="header" data-position="fixed">
+    <h4 class="header-title"><span id="now-playing">WebRadio</span></h4>
+    <a href="javascript:void(0)" id="install-header-btn" class="icon-btn icon-btn-left install-header-btn" aria-label="App installieren" title="App installieren" onclick="installFromHeader(); return false;">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3v12"/>
+        <path d="m7 10 5 5 5-5"/>
+        <path d="M5 21h14"/>
+      </svg>
+    </a>
+    <a href="#set" class="icon-btn" aria-label="Einstellungen" title="Einstellungen">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+      </svg>
+    </a>
   </div>
   <!-- OVERALL FOOTER -->
-  <div id="footer" data-role="footer" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed" data-tap-toggle="false">
-    <table border="0">
-      <tr>
-        <td style="width:calc(100vw - 3em);">
-          <input id="vol1" type="range" id="vol" min="0" max="100" value="10" onchange="volume(this.value);">
-        </td>
-        <td style="width:2em;"> 
-          <button id="playstate1" style="width:3em;" class="ui-btn ui-shadow ui-corner-all ui-icon-delete ui-btn-icon-notext ui-btn-b ui-btn-icon-top ui-btn-inline" onclick="playerToggle();">
-          </button>
-        </td>
-      </tr>
-    </table>
+  <div class="app-footer" data-role="footer" data-position="fixed" data-tap-toggle="false">
+    <div class="player-bar">
+      <span class="volume-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3a4.5 4.5 0 0 0-2.5-4.03v8.05A4.5 4.5 0 0 0 16.5 12Zm-2.5-9v2.06a7 7 0 0 1 0 13.88V21a9 9 0 0 0 0-18Z"/></svg>
+      </span>
+      <input id="vol1" type="range" min="0" max="100" value="20" data-highlight="true" onchange="volume(this.value);">
+      <button id="playstate1" class="play-btn" type="button" onclick="playerToggle();" aria-label="Wiedergabe starten">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72c0 .8.87 1.3 1.56.9l10.5-6.86a1.05 1.05 0 0 0 0-1.8L9.56 4.24A1.05 1.05 0 0 0 8 5.14Z"/></svg>
+      </button>
+    </div>
   </div>
   <!-- CONTENT -->
-  <div role="main" class="ui-content" style="overflow:hidden;height:100vh;">
-    <ul id="stations" data-role="listview" data-inset="true" class="neomorph_10">
+  <div role="main" class="ui-content app-content">
+    <ul id="stations" data-role="listview" data-inset="true" class="station-list"></ul>
   </div>  <!-- main -->
 </div>  <!-- /page -->
 
-<div data-role="page" id="set" style="background-color:white;border:0px;">
+<div data-role="page" id="set">
   <!-- OVERALL HEADER -->
-  <div class="header" data-role="header" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed">
-    <h4 id="header" style="margin:0px;">Radio Sender - Station</h4> 
-    <a href="#main" data-icon="home" data-iconpos="notext" class="ui-btn-icon-right">Search</a>
+  <div class="app-header" data-role="header" data-position="fixed">
+    <h4 class="header-title">Einstellungen</h4>
+    <a href="#main" class="icon-btn icon-btn-left" aria-label="Zurück" title="Zurück">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+    </a>
   </div>
   <!-- OVERALL FOOTER -->
-  <div id="footer" data-role="footer" style="overflow:hidden;background-color:#bfe2ca;" data-position="fixed" data-tap-toggle="false">
-    <table border="0">
-      <tr>
-        <td style="width:calc(100vw - 3em);">
-          <input id="vol2" type="range" id="vol" min="0" max="100" value="10" onchange="volume(this.value);">
-        </td>
-        <td style="width:2em;"> 
-          <button id="playstate2" style="width:3em;" class="ui-btn ui-shadow ui-corner-all ui-icon-delete ui-btn-icon-notext ui-btn-b ui-btn-icon-top ui-btn-inline" onclick="playerToggle();">
-          </button>
-        </td>
-      </tr>
-    </table>
+  <div class="app-footer" data-role="footer" data-position="fixed" data-tap-toggle="false">
+    <div class="player-bar">
+      <span class="volume-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3a4.5 4.5 0 0 0-2.5-4.03v8.05A4.5 4.5 0 0 0 16.5 12Zm-2.5-9v2.06a7 7 0 0 1 0 13.88V21a9 9 0 0 0 0-18Z"/></svg>
+      </span>
+      <input id="vol2" type="range" min="0" max="100" value="20" data-highlight="true" onchange="volume(this.value);">
+      <button id="playstate2" class="play-btn" type="button" onclick="playerToggle();" aria-label="Wiedergabe starten">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72c0 .8.87 1.3 1.56.9l10.5-6.86a1.05 1.05 0 0 0 0-1.8L9.56 4.24A1.05 1.05 0 0 0 8 5.14Z"/></svg>
+      </button>
+    </div>
   </div>
   <!-- CONTENT -->
-  <div role="main" class="ui-content" style="overflow:hidden;height:100vh;">
-    <div data-role="collapsible" data-collapsed="false" class="neomorph_10">
-      <h4>Hochpass-Filter</h4>
-      <input type="range" name="hpf" id="hpf" class="neomorph_5" data-highlight="true" min="10" max="300" step="10" value="10" onchange="sliderChange(this);">
+  <div role="main" class="ui-content app-content">
+    <div class="install-card" id="install-card">
+      <h4>
+        <span class="install-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
+        <span>App installieren</span>
+      </h4>
+      <p id="install-hint">Installiere WebRadio als App – mit eigenem Icon und ohne Browserleiste.</p>
+      <button id="install-btn" class="install-btn" type="button" onclick="installApp();" style="display:none;">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        App installieren
+      </button>
     </div>
-    <div data-role="collapsible" data-collapsed="false" class="neomorph_10">
-      <h4>Bass / Höhen</h4>
-      <input type="range" name="eql" id="eql" class="neomorph_5" data-highlight="true" min="-6" max="6" step="1" value="0" onchange="sliderChange(this);">
-      <input type="range" name="eqh" id="eqh" class="neomorph_5" data-highlight="true" min="-6" max="6" step="1" value="0" onchange="sliderChange(this);">
+    <div class="settings-card" data-role="collapsible" data-collapsed="false">
+      <h4>
+        <span class="collapsible-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z"/></svg></span>
+        <span class="collapsible-label">Hochpass-Filter</span>
+        <span class="collapsible-chevron"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6Z"/></svg></span>
+      </h4>
+      <input type="range" name="hpf" id="hpf" data-highlight="true" min="10" max="300" step="10" value="10" onchange="sliderChange(this);">
+    </div>
+    <div class="settings-card" data-role="collapsible" data-collapsed="false">
+      <h4>
+        <span class="collapsible-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg></span>
+        <span class="collapsible-label">Bass / Höhen</span>
+        <span class="collapsible-chevron"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6Z"/></svg></span>
+      </h4>
+      <input type="range" name="eql" id="eql" data-highlight="true" min="-6" max="6" step="1" value="0" onchange="sliderChange(this);">
+      <input type="range" name="eqh" id="eqh" data-highlight="true" min="-6" max="6" step="1" value="0" onchange="sliderChange(this);">
     </div>
     <!-- -->
   </div>  <!-- main -->
 </div>  <!-- /page -->
+
+<script>
+(function ()
+{
+  var deferredPrompt = null;
+  var card = null, btn = null, hint = null, headerBtn = null;
+
+  function isStandalone()
+  {
+    return ( window.matchMedia && window.matchMedia( '(display-mode: standalone)' ).matches ) ||
+           window.navigator.standalone === true;
+  }
+
+  function isIOS()
+  {
+    return /iPad|iPhone|iPod/.test( navigator.userAgent ) ||
+           ( navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 );
+  }
+
+  function isInAppBrowser()
+  {
+    return /FBAN|FBAV|Instagram|WhatsApp|Line\/|Twitter|Snapchat|Pinterest|MicroMessenger|LinkedInApp/i.test( navigator.userAgent );
+  }
+
+  function setHint( sHtml )
+  {
+    if( null != hint ) { hint.innerHTML = sHtml; }
+  }
+
+  function updateInstallUI()
+  {
+    if( null == card ) { return; }
+
+    var bStandalone = isStandalone();
+    var bCanPrompt  = !! deferredPrompt;
+    var bGuide      = isIOS() || isInAppBrowser();
+    var bVisible    = ! bStandalone && ( bCanPrompt || bGuide );
+
+    card.style.display = bStandalone ? 'none' : '';
+
+    if( bCanPrompt )
+    {
+      setHint( 'Installiere WebRadio als App – mit eigenem Icon und ohne Browserleiste.' );
+    }
+    else if( isIOS() )
+    {
+      setHint( 'Tippe unten auf <strong>Teilen</strong> (□↑) und dann auf <strong>„Zum Home-Bildschirm“</strong>.' );
+    }
+    else if( isInAppBrowser() )
+    {
+      setHint( 'Öffne diese Seite in <strong>Chrome</strong>, <strong>Edge</strong> oder <strong>Safari</strong>, um sie zu installieren.' );
+    }
+    else
+    {
+      setHint( 'Öffne das Browser-Menü (⋮) und wähle <strong>„App installieren“</strong> bzw. <strong>„Zum Startbildschirm hinzufügen“</strong>.' );
+    }
+
+    if( null != btn ) { btn.style.display = bCanPrompt ? '' : 'none'; }
+
+    if( null != headerBtn )
+    {
+      headerBtn.classList.toggle( 'is-visible', bVisible );
+      var eleHeader = headerBtn.parentNode;
+      if( eleHeader ) { eleHeader.classList.toggle( 'has-install-btn', bVisible ); }
+    }
+  }
+
+  window.addEventListener( 'beforeinstallprompt', function ( e )
+  {
+    e.preventDefault();
+    deferredPrompt = e;
+    updateInstallUI();
+  } );
+
+  window.addEventListener( 'appinstalled', function ()
+  {
+    deferredPrompt = null;
+    updateInstallUI();
+  } );
+
+  window.installApp = function ()
+  {
+    if( null == deferredPrompt )
+    {
+      updateInstallUI();
+      return;
+    }
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then( function ( choice )
+    {
+      if( choice && choice.outcome === 'accepted' ) { deferredPrompt = null; }
+      updateInstallUI();
+    } ).catch( function () { updateInstallUI(); } );
+  };
+
+  window.installFromHeader = function ()
+  {
+    if( null != deferredPrompt ) { window.installApp(); }
+    else { location.hash = '#set'; }
+  };
+
+  function initInstallUI()
+  {
+    card      = document.getElementById( 'install-card' );
+    btn       = document.getElementById( 'install-btn' );
+    hint      = document.getElementById( 'install-hint' );
+    headerBtn = document.getElementById( 'install-header-btn' );
+    updateInstallUI();
+
+    if( window.matchMedia )
+    {
+      var mq = window.matchMedia( '(display-mode: standalone)' );
+      if( mq.addEventListener ) { mq.addEventListener( 'change', updateInstallUI ); }
+      else if( mq.addListener ) { mq.addListener( updateInstallUI ); }
+    }
+  }
+
+  if( document.readyState === 'loading' ) { document.addEventListener( 'DOMContentLoaded', initInstallUI ); }
+  else { initInstallUI(); }
+})();
+</script>
 
 </body>
 </html>
